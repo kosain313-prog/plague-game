@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Plague Inc. Advanced Simulator</title>
+    <style>
+        body {
+            background-color: #050505;
+            color: #fff;
+            font-family: 'Malgun Gothic', sans-serif;
+            margin: 0; padding: 0;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; overflow: hidden; user-select: none;
+        }
+        #game-window {
+            width: 1024px;
+            height: 576px;
+            background-color: #0b0f19;
+            position: relative;
+            border: 4px solid #222;
+            box-shadow: 0 0 30px rgba(0,0,0,0.8);
+            overflow: hidden;
+        }
+        .screen {
+            width: 100%; height: 100%;
+            position: absolute; top: 0; left: 0;
+            display: none;
+        }
+        .screen.active { display: block; }
+
+        #screen-difficulty {
+            background: linear-gradient(rgba(0,0,0,0.85), rgba(0,0,0,0.95));
+            padding: 40px; box-sizing: border-box;
+            display: flex; flex-direction: column; justify-content: center;
+        }
+        .diff-title { text-align: center; font-size: 32px; margin-bottom: 50px; font-weight: bold; color: #ff3333; letter-spacing: 2px; }
+        .diff-container { display: flex; justify-content: center; gap: 40px; }
+        .diff-card {
+            width: 280px; background: rgba(139, 0, 0, 0.25); border: 2px solid #8b0000;
+            border-radius: 8px; padding: 30px 20px; text-align: center; cursor: pointer; transition: 0.2s;
+        }
+        .diff-card:hover { background: rgba(255, 0, 0, 0.2); box-shadow: 0 0 15px rgba(255,0,0,0.4); }
+        .diff-card h2 { margin: 10px 0; font-size: 24px; color: #ff3333; }
+        .diff-card p { font-size: 13px; color: #ccc; line-height: 1.5; margin-bottom: 15px; }
+        .diff-card ul { text-align: left; font-size: 11px; color: #aaa; padding-left: 20px; margin-top: 15px; line-height: 1.6; }
+        .diff-card.disabled { background: rgba(40, 40, 40, 0.4); border-color: #555; opacity: 0.6; cursor: pointer; }
+
+        #screen-main-map {
+            background-color: #090f18;
+            position: relative;
+        }
+        .world-svg-bg {
+            position: absolute; top: 40px; left: 32px;
+            width: 960px; height: 460px;
+            pointer-events: none; opacity: 0.35;
+        }
+        .map-overlay {
+            position: absolute; width: 100%; height: 100%;
+            background: radial-gradient(circle at center, transparent 30%, rgba(5,10,15,0.6) 100%); 
+            pointer-events: none; z-index: 2;
+        }
+        .top-bar {
+            position: relative; z-index: 10; height: 35px; background: rgba(5,5,5,0.9);
+            display: flex; justify-content: space-between; align-items: center; padding: 0 15px; border-bottom: 1px solid #222;
+        }
+        .bottom-bar {
+            position: absolute; bottom: 0; width: 100%; height: 55px; background: rgba(5,5,5,0.95);
+            display: flex; align-items: center; justify-content: space-between; padding: 0 15px; box-sizing: border-box; border-top: 2px solid #222; z-index: 10;
+        }
+        .hud-btn {
+            background: linear-gradient(#444, #222); border: 1px solid #555; color: white;
+            padding: 8px 20px; font-weight: bold; cursor: pointer; border-radius: 4px; font-size: 14px;
+        }
+        .hud-btn.disease { background: linear-gradient(#8b0000, #4a0000); border-color: #ff3333; }
+        
+        .country-zone {
+            position: absolute; border-radius: 50%;
+            transition: background 2s, box-shadow 2s;
+            pointer-events: none; z-index: 3;
+        }
+        .country-zone.fully-infected {
+            background: rgba(255, 0, 0, 0.25) !important;
+            box-shadow: 0 0 50px rgba(255, 0, 0, 0.5) !important;
+        }
+
+        .infect-dot {
+            position: absolute; width: 3.5px; height: 3.5px;
+            background-color: #ff3311; border-radius: 50%;
+            box-shadow: 0 0 4px #ff0000; pointer-events: none;
+            animation: fadeIn 0.6s forwards; z-index: 4;
+        }
+        @keyframes fadeIn { from {opacity: 0; transform: scale(0.3);} to {opacity: 0.85; transform: scale(1);} }
+
+        .country-node {
+            position: absolute; width: 38px; height: 38px;
+            background: rgba(0, 0, 0, 0.75); border: 2px solid #52b788;
+            border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; z-index: 5;
+            transition: 0.2s; font-size: 18px; box-shadow: 0 0 10px rgba(82, 183, 136, 0.3);
+        }
+        .country-node:hover { transform: scale(1.15); background: rgba(255,0,0,0.7); border-color: #ff3333; box-shadow: 0 0 15px #ff3333; }
+        
+        #start-yt-bubble {
+            position: absolute; width: 46px; height: 46px; background: #ff0000; border-radius: 50%;
+            box-shadow: 0 0 20px #ff0000; display: none; cursor: pointer; align-items: center; justify-content: center; z-index: 50;
+            animation: pulse 0.8s infinite alternate;
+        }
+        #start-yt-bubble::before {
+            content: ''; display: block; width: 0; height: 0;
+            border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-left: 12px solid #fff; margin-left: 4px;
+        }
+        @keyframes pulse { from {transform:scale(1);} to {transform:scale(1.15);} }
+
+        .transport-vehicle {
+            position: absolute; font-size: 18px; z-index: 8;
+            transition: all 4.5s linear; pointer-events: none;
+        }
+
+        .game-popup {
+            position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%);
+            width: 480px; background: rgba(6, 14, 24, 0.98); border: 2px solid #ff3333;
+            box-shadow: 0 0 35px rgba(0,0,0,0.9); padding: 20px; border-radius: 6px; z-index: 100; display: none;
+        }
+        .popup-header { display: flex; align-items: center; gap: 15px; margin-bottom: 12px; }
+        .popup-icon { width: 40px; height: 40px; background: #ff3333; border-radius: 6px; display:flex; align-items:center; justify-content:center; font-size:22px;}
+        .popup-title { font-size: 16px; font-weight: bold; color: #fff; flex: 1; }
+        .popup-close { cursor: pointer; color: #888; font-size: 22px; }
+        .popup-body { font-size: 13px; color: #ccc; line-height: 1.6; }
+
+        #screen-disease-menu { background: rgba(5,3,3,0.98); z-index: 20; }
+        .menu-nav { display: flex; background: #111; border-bottom: 2px solid #ff3333; }
+        .nav-tab { flex: 1; padding: 14px; text-align: center; font-weight: bold; background: #151515; cursor: pointer; color: #777; }
+        .nav-tab.active { background: #8b0000; color: #fff; }
+        .nav-tab.close-tab { background: #333; color: #fff; max-width: 50px; }
+        .menu-content { display: flex; height: 460px; padding: 15px; box-sizing: border-box; }
+        .evolution-map-side { flex: 2; position: relative; background: rgba(255,255,255,0.01); border: 1px solid #222; border-radius: 5px; margin-right: 15px; }
+        .evolution-info-side { flex: 1; background: #0d0d0d; border: 1px solid #222; border-radius: 5px; padding: 15px; display: flex; flex-direction: column; justify-content: space-between; }
+        
+        .evo-node {
+            position: absolute; width: 75px; height: 80px; background: #222;
+            clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 10px; cursor: pointer; font-weight: bold; color: #fff; text-align: center; padding: 5px; box-sizing: border-box;
+        }
+        .evo-node.locked { background: #1a1a1a; color: #555; border: 1px dashed #444; cursor: not-allowed; }
+        .evo-node.available { background: #5a0000; border: 1px solid #ff3333; }
+        .evo-node.evolved { background: #ff3333; color: #000; font-weight: 900; }
+
+        .bottom-status-row {
+            position: absolute; bottom: 55px; width: 100%; height: 30px; background: #000;
+            display: flex; align-items: center; padding: 0 15px; box-sizing: border-box; font-size: 11px; gap: 20px;
+        }
+        .gauge-container { flex: 1; display: flex; align-items: center; gap: 5px; }
+        .gauge-bar-outer { flex: 1; height: 7px; background: #222; overflow: hidden; border-radius: 2px; }
+        .gauge-bar-inner { height: 100%; width: 0%; transition: width 0.5s; }
+        .gauge-bar-inner.inf { background: #ff3333; }
+        .gauge-bar-inner.sev { background: #ff9900; }
+        .gauge-bar-inner.let { background: #8b0000; }
+
+        .dna-bubble-map {
+            position: absolute; width: 38px; height: 38px;
+            background: radial-gradient(circle, #ffe600, #ff4500); border-radius: 50%;
+            box-shadow: 0 0 18px #ff4500; color: #000; font-weight: bold; font-size: 12px;
+            display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 60;
+            animation: pulse 0.5s infinite alternate;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-window">
+    <div class="map-overlay"></div>
+
+    <div id="screen-difficulty" class="screen active">
+        <div class="diff-title">Plague Inc. 난이도 설정</div>
+        <div class="diff-container">
+            <div class="diff-card" onclick="selectDifficulty('easy')">
+                <h2>캐주얼 (Casual)</h2>
+                <div style="font-size:32px; margin:15px 0;">🧬</div>
+                <p>속도 조절 및 시스템 체감용 입문 모드</p>
+                <ul>
+                    <li>• 아무도 손을 씻지 않음</li>
+                    <li>• 국경 검역 체계 해제 상태</li>
+                    <li>• 장기전 설계 최적화</li>
+                </ul>
+            </div>
+            <div class="diff-card disabled" onclick="clickNormalDifficulty()">
+                <h2>일반 (Normal)</h2>
+                <div style="font-size:32px; margin:15px 0;">🧬🧬</div>
+                <p>기본 밸런스 모드</p>
+                <ul>
+                    <li>• 일부 인구만 손을 씻음</li>
+                    <li>• 치료 연구진 정상 근무</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div id="screen-main-map" class="screen">
+        <svg class="world-svg-bg" viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg">
+            <path d="M50,150 Q80,100 150,90 T250,80 T300,120 T350,160 Q320,220 280,240 T200,240 T150,280 Z" fill="#4e6b88"/>
+            <path d="M220,280 Q260,280 300,320 T350,380 T320,480 T260,450 T240,350 Z" fill="#4e6b88"/>
+            <path d="M420,120 Q460,80 520,90 T580,130 T550,180 T460,200 Z" fill="#4e6b88"/>
+            <path d="M420,210 Q480,200 560,240 T580,320 T520,440 T460,400 T400,280 Z" fill="#4e6b88"/>
+            <path d="M580,100 Q700,70 850,90 T900,160 T820,280 T720,300 T600,240 Z" fill="#4e6b88"/>
+            <path d="M760,380 Q840,360 880,400 T850,470 T780,450 Z" fill="#4e6b88"/>
+        </svg>
+
+        <div id="zone-na" class="country-zone" style="top:70px; left:50px; width:280px; height:200px;"></div>
+        <div id="zone-sa" class="country-zone" style="top:270px; left:210px; width:150px; height:210px;"></div>
+        <div id="zone-eu" class="country-zone" style="top:70px; left:410px; width:180px; height:130px;"></div>
+        <div id="zone-af" class="country-zone" style="top:190px; left:390px; width:200px; height:250px;"></div>
+        <div id="zone-as" class="country-zone" style="top:60px; left:570px; width:330px; height:240px;"></div>
+        <div id="zone-oc" class="country-zone" style="top:340px; left:740px; width:160px; height:130px;"></div>
+
+        <div class="top-bar">
+            <div style="color:#ff3333; font-weight:bold;">☣️ 박테리아: INTP-26</div>
+            <div style="color:#00ff00; font-family:monospace; font-size:12px;" id="map-news">[뉴스] 글로벌 감염 학회가 신종 질병의 출현 가능성을 경고했습니다.</div>
+            <div style="font-weight:bold; font-family:monospace; color:#aaa;" id="map-date">15 07 2026</div>
+        </div>
+
+        <div class="country-node" style="top: 130px; left: 180px;" onclick="clickCountry('북아메리카')">🗽</div>
+        <div class="country-node" style="top: 350px; left: 270px;" onclick="clickCountry('남아메리카')">🐆</div>
+        <div class="country-node" style="top: 130px; left: 490px;" onclick="clickCountry('유럽')">🏰</div>
+        <div class="country-node" style="top: 280px; left: 480px;" onclick="clickCountry('아프리카')">🦁</div>
+        <div class="country-node" style="top: 160px; left: 710px;" onclick="clickCountry('아시아')">🌏</div>
+        <div class="country-node" style="top: 400px; left: 810px;" onclick="clickCountry('오세아니아')">🦘</div>
+
+        <div id="start-yt-bubble" onclick="triggerStartInfection()"></div>
+        <div id="dynamic-dna-zone"></div>
+        <div id="transport-layer"></div>
+        <div id="dot-layer"></div>
+
+        <div class="game-popup" id="pop-welcome">
+            <div class="popup-header">
+                <div class="popup-icon">☣️</div>
+                <div class="popup-title">작동 확인 완료</div>
+                <div class="popup-close" onclick="closePop('pop-welcome')">×</div>
+            </div>
+            <div class="popup-body">지도가 성공적으로 로드되었습니다! 대륙을 한 곳 지정한 후 나타나는 붉은색 버블을 클릭하면 시뮬레이션이 시작됩니다.</div>
+        </div>
+
+        <div class="game-popup" id="pop-infection-start">
+            <div class="popup-header">
+                <div class="popup-icon" style="background:#8b0000;">☣️</div>
+                <div class="popup-title" id="start-declaration-title">감염 개시</div>
+                <div class="popup-close" onclick="closePop('pop-infection-start')">×</div>
+            </div>
+            <div class="popup-body">최초 감염자가 확보되었습니다. 수시로 등장하는 DNA 포인트를 모아 하단의 '질병 진화' 메뉴를 통해 경로를 업그레이드하세요.</div>
+        </div>
+
+        <!-- 일반 난이도 클릭 차단 팝업창 -->
+        <div class="game-popup" id="pop-normal-blocked">
+            <div class="popup-header">
+                <div class="popup-icon" style="background:#555;">🚫</div>
+                <div class="popup-title">개발자의 경고</div>
+                <div class="popup-close" onclick="closePop('pop-normal-blocked')">×</div>
+            </div>
+            <div class="popup-body" style="font-size: 14px; font-weight: bold; color: #ff9900; line-height: 1.6;">
+                이것까지 하면 내가 개발자하기 뭐하러 합성초에 있니
+            </div>
+        </div>
+
+        <!-- 정복 엔딩 팝업창 -->
+        <div class="game-popup" id="pop-world-domination" style="border-color: #00ff00;">
+            <div class="popup-header">
+                <div class="popup-icon" style="background:#00aa00;">👑</div>
+                <div class="popup-title">세계 정복 달성</div>
+                <div class="popup-close" onclick="closePop('pop-world-domination')">×</div>
+            </div>
+            <div class="popup-body" id="domination-text" style="font-size: 14px; font-weight: bold; color: #52b788; line-height: 1.6;">
+                당신의 감염병으로 세계를 정복했습니다. 현실에서 이러지 않기 위해, 손을 잘 씻고 기침 예절을 잘 지켜야겠지요?
+            </div>
+        </div>
+
+        <div class="bottom-bar">
+            <div style="font-size:15px; color:#ff9900; font-weight:bold;">🧬 DNA: <span id="hud-dna">50</span></div>
+            <div style="text-align:center;">
+                <div style="font-size:12px; color:#52b788; font-weight:bold;" id="hud-country-name">발원지 선택 대기 중...</div>
+                <div style="font-size:13px; font-family:monospace; margin-top:2px;"><span style="color:#ff3333;">감염: <span id="hud-infected">0</span></span> | <span style="color:#aaa;">사망: <span id="hud-dead">0</span></span></div>
+            </div>
+            <div style="font-size:14px; color:#3399ff; font-weight:bold;">🧪 치료제 개발: <span id="hud-cure">0%</span></div>
+            <div style="font-size:13px; color:#52b788; font-weight:bold;">🌍 생존 인구: <span id="hud-population">7,845,000,000</span></div>
+            <button class="hud-btn disease" onclick="openDiseaseMenu()">질병 진화</button>
+        </div>
+    </div>
+
+    <div id="screen-disease-menu" class="screen">
+        <div class="menu-nav">
+            <div class="nav-tab active" onclick="changeEvoTab('status')">질병 코드</div>
+            <div class="nav-tab" onclick="changeEvoTab('trans')">전염성</div>
+            <div class="nav-tab" onclick="changeEvoTab('symp')">증상들</div>
+            <div class="nav-tab" onclick="changeEvoTab('abil')">능력</div>
+            <div class="nav-tab close-tab" onclick="closeDiseaseMenu()">X</div>
+        </div>
+
+        <div class="menu-content">
+            <div class="evolution-map-side" id="evo-center-panel"></div>
+            <div class="evolution-info-side">
+                <div>
+                    <h3 id="evo-title" style="color:#ff3333; margin-top:0;">특성 변이</h3>
+                    <p id="evo-desc" style="font-size:12px; color:#bbb; line-height:1.5;">속성을 고르세요.</p>
+                </div>
+                <div>
+                    <div style="font-size:13px; color:#ff9900; margin-bottom:10px; font-weight:bold;">요구 DNA: <span id="evo-cost">-</span></div>
+                    <button class="hud-btn" id="evo-purchase-btn" style="width:100%;" disabled onclick="buyEvolution()">변이 진화</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="bottom-status-row">
+            <div style="font-size:12px; color:#ff9900; font-weight:bold;">🧬 보유 DNA: <span id="menu-dna-val">50</span></div>
+            <div class="gauge-container"><span>전염성 레벨</span><div class="gauge-bar-outer"><div class="gauge-bar-inner inf" id="bar-inf"></div></div></div>
+            <div class="gauge-container"><span>심각성</span><div class="gauge-bar-outer"><div class="gauge-bar-inner sev" id="bar-sev"></div></div></div>
+            <div class="gauge-container"><span>치사율 레벨</span><div class="gauge-bar-outer"><div class="gauge-bar-inner let" id="bar-let"></div></div></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function playPopSound() {
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(400, ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.08);
+            gain.gain.setValueAtTime(0.2, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.08);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(); osc.stop(ctx.currentTime + 0.08);
+        } catch(e){}
+    }
+
+    // 각 대륙별 총인구 세팅
+    const countries = {
+        '북아메리카': { total: 590000000, originalTotal: 590000000, infected: 0, dead: 0, x: 180, y: 130, zoneId: 'zone-na', fully: false },
+        '남아메리카': { total: 430000000, originalTotal: 430000000, infected: 0, dead: 0, x: 270, y: 350, zoneId: 'zone-sa', fully: false },
+        '유럽': { total: 750000000, originalTotal: 750000000, infected: 0, dead: 0, x: 490, y: 130, zoneId: 'zone-eu', fully: false },
+        '아프리카': { total: 1400000000, originalTotal: 1400000000, infected: 0, dead: 0, x: 480, y: 280, zoneId: 'zone-af', fully: false },
+        '아시아': { total: 4700000000, originalTotal: 4700000000, infected: 0, dead: 0, x: 710, y: 160, zoneId: 'zone-as', fully: false },
+        '오세아니아': { total: 45000000, originalTotal: 45000000, infected: 0, dead: 0, x: 810, y: 400, zoneId: 'zone-oc', fully: false }
+    };
+
+    let dna = 50;
+    let cureProgress = 0;
+    
+    let infectionLevel = 0;      
+    let fatalityLevel = 0;       
+    let airSpreadLevel = 0;      
+    let waterSpreadLevel = 0;    
+    let envAdaptLevel = 0;       
+    
+    let severity = 0.1;
+    let selectedCountry = "";
+    let hasStarted = false;
+    let gameActive = true;
+    let currentDate = new Date(2026, 6, 15);
+    let timeElapsedSeconds = 0;
+    let washHandsEventTriggered = false;
+    let globalModifier = 1.0;
+
+    const evolutions = {
+        water1: { name: "물 감염 1", cost: 6, type: 'trans', status: 'available', desc: "물 전파 능력을 엽니다 (전염성 레벨 +1)" },
+        water2: { name: "물 감염 2", cost: 10, type: 'trans', status: 'locked', desc: "물 전파 강화 (전염성 레벨 +2)" },
+        insect1: { name: "곤충 감염 1", cost: 8, type: 'trans', status: 'available', desc: "공기/곤충 전파 엽니다 (전염성 레벨 +1)" },
+        insect2: { name: "곤충 감염 2", cost: 12, type: 'trans', status: 'locked', desc: "곤충 전파 강화 (전염성 레벨 +2)" },
+        droplet1: { name: "침방울 감염 1", cost: 10, type: 'trans', status: 'available', desc: "침방울 전파 엽니다 (전염성 레벨 +2)" },
+        droplet2: { name: "침방울 감염 2", cost: 14, type: 'trans', status: 'locked', desc: "침방울 전파 극대화 (전염성 레벨 +3)" },
+        hugeTrans: { name: "엄청난 전염성", cost: 25, type: 'trans', status: 'locked', desc: "전염성 폭발적 상승 (전염성 레벨 +5)" },
+
+        cough: { name: "기침", cost: 5, type: 'symp', status: 'available', desc: "기침 증상 (전염성 레벨 +1)" },
+        pneumonia: { name: "폐렴", cost: 15, type: 'symp', status: 'locked', desc: "심각한 호흡기 질환." },
+        fever: { name: "고열", cost: 10, type: 'symp', status: 'available', desc: "체온 상승 (치사율 레벨 상승)." },
+        fatalityUp: { name: "치사율 강화", cost: 12, type: 'symp', status: 'available', desc: "치사율 레벨 직접 강화." },
+        organ: { name: "장기부전", cost: 35, type: 'symp', status: 'locked', desc: "최종 치명적 증상." },
+
+        drug: { name: "약물저항 1", cost: 15, type: 'abil', status: 'available', desc: "치료제 연구 개발 속도 지연." }
+    };
+
+    let activeSelectedEvoId = null;
+
+    function selectDifficulty(mode) {
+        if(mode === 'easy') {
+            document.getElementById('screen-difficulty').classList.remove('active');
+            document.getElementById('screen-main-map').classList.add('active');
+            document.getElementById('pop-welcome').style.display = 'block';
+        }
+    }
+
+    // 일반 난이도 클릭 시 쌤 멘트 팝업창 띄우기
+    function clickNormalDifficulty() {
+        document.getElementById('pop-normal-blocked').style.display = 'block';
+    }
+
+    function closePop(id) { document.getElementById(id).style.display = 'none'; }
+
+    function clickCountry(name) {
+        if(hasStarted) return;
+        selectedCountry = name;
+        document.getElementById('hud-country-name').innerText = name + " (시작 대기)";
+        
+        const bubble = document.getElementById('start-yt-bubble');
+        const node = countries[name];
+        bubble.style.top = (node.y - 4) + 'px';
+        bubble.style.left = (node.x - 4) + 'px';
+        bubble.style.display = 'flex';
+    }
+
+    function triggerStartInfection() {
+        if(hasStarted) return;
+        hasStarted = true;
+        document.getElementById('start-yt-bubble').style.display = 'none';
+        
+        countries[selectedCountry].infected = 10;
+        document.getElementById('start-declaration-title').innerText = `${selectedCountry} 감염 시작`;
+        document.getElementById('pop-infection-start').style.display = 'block';
+        document.getElementById('map-news').innerText = `[🚨특보] ${selectedCountry} 대륙에서 미지의 박테리아 최초 발견!`;
+        
+        createInfectDot(selectedCountry);
+        updateHUD();
+    }
+
+    function createInfectDot(cName) {
+        const c = countries[cName];
+        const layer = document.getElementById('dot-layer');
+        const dotCount = Math.min(30, Math.ceil(c.infected / 50000) + 1);
+        let radiusLimit = (cName === '아시아' || cName === '북아메리카') ? 60 : 40;
+
+        for(let i=0; i<dotCount; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = Math.random() * radiusLimit;
+            const dot = document.createElement('div');
+            dot.className = "infect-dot";
+            dot.style.left = (c.x + Math.cos(angle) * radius + 16) + "px";
+            dot.style.top = (c.y + Math.sin(angle) * radius + 16) + "px";
+            layer.appendChild(dot);
+        }
+    }
+
+    function launchTransport(fromName, toName, type) {
+        const from = countries[fromName];
+        const to = countries[toName];
+        const layer = document.getElementById('transport-layer');
+        
+        const vehicle = document.createElement('div');
+        vehicle.className = "transport-vehicle";
+        vehicle.innerText = (type === 'plane') ? "✈️" : "🚢";
+        vehicle.style.left = (from.x + 10) + "px";
+        vehicle.style.top = (from.y + 10) + "px";
+        layer.appendChild(vehicle);
+
+        setTimeout(() => {
+            vehicle.style.left = (to.x + 10) + "px";
+            vehicle.style.top = (to.y + 10) + "px";
+        }, 100);
+
+        setTimeout(() => {
+            if(countries[fromName].infected > 1000 && countries[toName].infected === 0) {
+                countries[toName].infected = 15;
+                createInfectDot(toName);
+                document.getElementById('map-news').innerText = `[항로 침투] 글로벌 교통편을 통해 ${toName} 대륙에 퍼지기 시작했습니다!`;
+            }
+            vehicle.remove();
+        }, 4500);
+    }
+
+    function openDiseaseMenu() { document.getElementById('screen-disease-menu').classList.add('active'); changeEvoTab('status'); }
+    function closeDiseaseMenu() { document.getElementById('screen-disease-menu').classList.remove('active'); }
+
+    function changeEvoTab(tabName) {
+        const tabs = document.querySelectorAll('.nav-tab');
+        tabs.forEach(t => t.classList.remove('active'));
+        if(event && event.target.classList.contains('nav-tab')) event.target.classList.add('active');
+
+        const panel = document.getElementById('evo-center-panel');
+        panel.innerHTML = "";
+        activeSelectedEvoId = null;
+        updateEvoDetails(null);
+
+        if(tabName === 'status') {
+            panel.innerHTML = `
+                <div style="padding:25px; line-height:1.8;">
+                    <h2>시뮬레이션 정보 코드: INTP-26</h2>
+                    <p style="color:#ff3333; font-weight:bold;">• 감염 시작 대륙: ${selectedCountry || '대기 중'}</p>
+                    <hr style='border-color:#333; margin: 15px 0;'>
+                    <p style='color:#ccc; font-size:12px;'>인구수를 보존하며 안정적인 감염 확산을 시뮬레이션합니다. 치사율 레벨이 올라야 사망자가 발생합니다.</p>
+                </div>
+            `;
+        } else {
+            let layout = {};
+            if(tabName === 'trans') {
+                layout = {
+                    water1: {t:60, l:40}, water2: {t:60, l:150},
+                    insect1: {t:160, l:40}, insect2: {t:160, l:150},
+                    droplet1: {t:260, l:40}, droplet2: {t:260, l:150},
+                    hugeTrans: {t:160, l:280}
+                };
+            } else if(tabName === 'symp') {
+                layout = {
+                    cough: {t:60, l:50}, pneumonia: {t:60, l:170},
+                    fever: {t:180, l:50}, fatalityUp: {t:180, l:170}, organ: {t:120, l:300}
+                };
+            } else if(tabName === 'abil') {
+                layout = {
+                    drug: {t:100, l:80}
+                };
+            }
+
+            for (let key in evolutions) {
+                let evo = evolutions[key];
+                if(evo.type === tabName) {
+                    let pos = layout[key] || {t:100, l:100};
+                    let node = document.createElement('div');
+                    node.className = `evo-node ${evo.status}`;
+                    node.style.top = pos.t + "px"; node.style.left = pos.l + "px";
+                    node.innerText = evo.name;
+                    if(evo.status !== 'locked') {
+                        node.onclick = (e) => selectEvoNode(key, e);
+                    }
+                    panel.appendChild(node);
+                }
+            }
+        }
+    }
+
+    function selectEvoNode(id, e) {
+        activeSelectedEvoId = id;
+        updateEvoDetails(evolutions[id]);
+        const nodes = document.querySelectorAll('.evo-node');
+        nodes.forEach(n => n.style.boxShadow = "none");
+        e.target.style.boxShadow = "0 0 12px #fff";
+    }
+
+    function updateEvoDetails(evo) {
+        const btn = document.getElementById('evo-purchase-btn');
+        if(!evo) {
+            document.getElementById('evo-title').innerText = "변이 선택";
+            document.getElementById('evo-desc').innerText = "메뉴 아이콘을 눌러주세요.";
+            document.getElementById('evo-cost').innerText = "-";
+            btn.disabled = true; return;
+        }
+        document.getElementById('evo-title').innerText = evo.name;
+        document.getElementById('evo-desc').innerText = evo.desc;
+        document.getElementById('evo-cost').innerText = evo.cost + " DNA";
+
+        if(evo.status === 'evolved') {
+            btn.innerText = "진화됨"; btn.disabled = true;
+        } else if(evo.status === 'locked') {
+            btn.innerText = "잠김 (선행 조건 필요)"; btn.disabled = true;
+        } else {
+            btn.innerText = "변이 진화"; btn.disabled = (dna < evo.cost);
+        }
+    }
+
+    function buyEvolution() {
+        if(!activeSelectedEvoId) return;
+        let evo = evolutions[activeSelectedEvoId];
+        if(dna >= evo.cost && evo.status === 'available') {
+            dna -= evo.cost;
+            evo.status = 'evolved';
+
+            if(activeSelectedEvoId === 'water1') { waterSpreadLevel = 1; infectionLevel += 1; evolutions.water2.status = 'available'; }
+            if(activeSelectedEvoId === 'water2') { waterSpreadLevel = 2; infectionLevel += 2; }
+            if(activeSelectedEvoId === 'insect1') { airSpreadLevel = 1; infectionLevel += 1; evolutions.insect2.status = 'available'; }
+            if(activeSelectedEvoId === 'insect2') { airSpreadLevel = 2; infectionLevel += 2; }
+            if(activeSelectedEvoId === 'droplet1') { envAdaptLevel = 1; infectionLevel += 2; evolutions.droplet2.status = 'available'; }
+            if(activeSelectedEvoId === 'droplet2') { envAdaptLevel = 2; infectionLevel += 3; }
+            
+            if(waterSpreadLevel === 2 && airSpreadLevel === 2 && envAdaptLevel === 2) {
+                evolutions.hugeTrans.status = 'available';
+            }
+            if(activeSelectedEvoId === 'hugeTrans') { infectionLevel += 5; }
+
+            if(activeSelectedEvoId === 'cough') { infectionLevel += 1; evolutions.pneumonia.status = 'available'; }
+            if(activeSelectedEvoId === 'fever') { fatalityLevel += 1; }
+            if(activeSelectedEvoId === 'fatalityUp') { fatalityLevel += 2; }
+
+            if(activeSelectedEvoId === 'pneumonia' || activeSelectedEvoId === 'fever') {
+                if(evolutions.pneumonia.status === 'evolved' && evolutions.fever.status === 'evolved') {
+                    evolutions.organ.status = 'available';
+                }
+            }
+
+            if(activeSelectedEvoId === 'organ') {
+                fatalityLevel += 4;
+                severity += 0.3;
+            }
+
+            document.getElementById('map-news').innerText = `[진화 성공] 고유 능력치 (${evo.name}) 활성화 완료!`;
+            updateHUD();
+            changeEvoTab(evo.type);
+        }
+    }
+
+    function updateHUD() {
+        document.getElementById('hud-dna').innerText = dna;
+        document.getElementById('menu-dna-val').innerText = dna;
+        
+        let tInf = 0, tDead = 0, tPopAlive = 0;
+        for(let k in countries) { 
+            tInf += countries[k].infected; 
+            tDead += countries[k].dead; 
+            tPopAlive += (countries[k].total - countries[k].dead); 
+        }
+        
+        document.getElementById('hud-infected').innerText = tInf.toLocaleString();
+        document.getElementById('hud-dead').innerText = tDead.toLocaleString();
+        document.getElementById('hud-cure').innerText = cureProgress.toFixed(1) + "%";
+        document.getElementById('hud-population').innerText = Math.max(0, tPopAlive).toLocaleString();
+
+        document.getElementById('bar-inf').style.width = Math.min(100, infectionLevel * 8) + "%";
+        document.getElementById('bar-sev').style.width = Math.min(100, severity * 100) + "%";
+        document.getElementById('bar-let').style.width = Math.min(100, fatalityLevel * 10) + "%";
+    }
+
+    function spawnDnaBubble() {
+        if(!hasStarted || !gameActive) return;
+        const zone = document.getElementById('dynamic-dna-zone');
+        const bub = document.createElement('div');
+        bub.className = "dna-bubble-map"; bub.innerText = "🧬";
+        bub.style.top = (Math.random() * 260 + 100) + "px";
+        bub.style.left = (Math.random() * 700 + 100) + "px";
+        
+        bub.onclick = () => {
+            playPopSound();
+            dna += 2;
+            updateHUD();
+            bub.remove();
+        };
+        zone.appendChild(bub);
+        setTimeout(() => { if(bub) bub.remove(); }, 5000);
+    }
+
+    updateHUD();
+
+    // 사망자수/치사율 레벨 1일 때 더 느리게 올라가도록 수정 반영
+    setInterval(() => {
+        if(!hasStarted || !gameActive) return;
+        timeElapsedSeconds++;
+
+        if(timeElapsedSeconds % 3 === 0) {
+            currentDate.setDate(currentDate.getDate() + 1);
+            let day = String(currentDate.getDate()).padStart(2, '0');
+            let month = String(currentDate.getMonth() + 1).padStart(2, '0');
+            document.getElementById('map-date').innerText = `${day} ${month} ${currentDate.getFullYear()}`;
+        }
+
+        if(timeElapsedSeconds % 18 === 0) {
+            const keys = Object.keys(countries);
+            let activeInfectors = keys.filter(k => countries[k].infected > 5000);
+            let targets = keys.filter(k => countries[k].infected === 0);
+            if(activeInfectors.length > 0 && targets.length > 0) {
+                let from = activeInfectors[Math.floor(Math.random() * activeInfectors.length)];
+                let to = targets[Math.floor(Math.random() * targets.length)];
+                launchTransport(from, to, Math.random() > 0.5 ? 'plane' : 'ship');
+            }
+        }
+
+        for(let k in countries) {
+            let c = countries[k];
+            let currentAlive = c.total - c.dead;
+
+            // 치사율 레벨 1일 때 사망자가 훨씬 느리게(완만하게) 증가하도록 계수 조정
+            let fatalityRate = 0;
+            if(fatalityLevel > 0) {
+                if(fatalityLevel === 1) {
+                    fatalityRate = 0.00003; // 레벨 1일 때 대폭 낮춰서 천천히 증가
+                } else {
+                    fatalityRate = 0.00015 * Math.pow(1.5, fatalityLevel);
+                }
+            }
+
+            let death = 0;
+            if(c.infected > 0 && fatalityRate > 0) {
+                death = Math.floor(c.infected * fatalityRate);
+                if(death > c.infected) death = c.infected;
+                c.dead = Math.min(c.total, c.dead + death);
+                c.infected = Math.max(0, c.infected - death);
+            }
+
+            let healthyPopulation = currentAlive - c.infected;
+            if(c.infected > 0 && healthyPopulation > 0) {
+                let baseRate = 0.012;
+                let infectionMultiplier = Math.pow(1.3, infectionLevel);
+                let airMultiplier = Math.pow(1.15, airSpreadLevel);
+                let waterMultiplier = Math.pow(1.12, waterSpreadLevel);
+                let envMultiplier = Math.pow(1.15, envAdaptLevel);
+
+                let spread = c.infected 
+                    * baseRate 
+                    * infectionMultiplier 
+                    * airMultiplier 
+                    * waterMultiplier 
+                    * envMultiplier 
+                    * (healthyPopulation / c.total);
+
+                let added = Math.floor(spread) + (Math.random() < (spread % 1) ? 1 : 0);
+                
+                c.infected = Math.min(currentAlive, c.infected + added);
+
+                if(Math.random() < 0.25) createInfectDot(k);
+
+                if(c.infected >= currentAlive * 0.98 && !c.fully) {
+                    c.fully = true;
+                    document.getElementById(c.zoneId).classList.add('fully-infected');
+                }
+            }
+        }
+
+        let totalCurrentDead = 0;
+        let totalOriginalPop = 0;
+        for(let k in countries) {
+            totalCurrentDead += countries[k].dead;
+            totalOriginalPop += countries[k].originalTotal;
+        }
+
+        if(totalCurrentDead >= 500000) {
+            let tInfCheck = 0;
+            for(let k in countries) { tInfCheck += countries[k].infected; }
+            if(tInfCheck > 5000 || severity > 0.2) {
+                let cureSpeed = 0.015 + (severity * 0.002);
+                if(evolutions.drug.status === 'evolved') cureSpeed *= 0.4;
+                cureProgress = Math.min(100, cureProgress + cureSpeed);
+            }
+        }
+
+        if(Math.random() < 0.1) spawnDnaBubble();
+
+        let totalAliveGlobal = totalOriginalPop - totalCurrentDead;
+
+        if(totalAliveGlobal <= 0) {
+            gameActive = false;
+            document.getElementById('pop-world-domination').style.display = 'block';
+        } else if(cureProgress >= 100) {
+            gameActive = false;
+            alert("🧪 백신 개발 성공으로 감염병 퇴치 완료.");
+        }
+        updateHUD();
+    }, 1000);
+</script>
+</body>
+</html>
